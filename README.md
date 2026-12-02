@@ -4,16 +4,16 @@
 
 ## 快速开始
 
-1. 将 `shell_enhance.ko` 上传到板卡，在板卡 Shell 中加载模块并开启增强模式：
+1. 将 `shell_enhance.ko` 上传到板卡的 `/apps/`，在板卡 Shell 中加载模块。
 
+   ```text
+   [root@sylixos:/root]# insmod /apps/shell_enhance.ko
    ```
-[root@sylixos:/root]# insmod /apps/shell_enhance.ko   
-   ```
-   
-2. 查看当前状态：
 
-   ```
-   root@sylixos:/root]# enhelp
+2. 查看命令帮助和当前模式状态。
+
+   ```text
+   [root@sylixos:/root]# enhelp
    shell_enhance commands:
      encd [dir|-]
          change directory; '-' returns to previous directory; no arg goes home
@@ -23,16 +23,16 @@
          show shell_enhance command help
      enmode [on|off|status]
          enter/leave enhanced mode; cd/rm become enhanced in mode
-   
+
    In enhanced mode, the built-in 'cd' and 'rm' commands use the encd and
-   enrm semantics described 
+   enrm semantics described above.
    [root@sylixos:/root]# enmode status
    enhanced mode: OFF
    ```
 
-3. 执行`enmode on`开启增强模式，提示符前缀显示为 `[ENH]` 以作区分
+3. 执行 `enmode on` 开启增强模式。提示符中的 `ENH` 表示模式已开启。
 
-   ```
+   ```text
    [root@sylixos:/root]# enmode on
    shell_enhance: enhanced mode ON
    cd -> enhanced cd (cd - supported)
@@ -43,9 +43,8 @@
    [ENH root@sylixos:/apps]# enmode off
    shell_enhance: enhanced mode OFF
    cd/rm restored to builtin behavior
-   [root@sylixos:/apps]# 
+   [root@sylixos:/apps]#
    ```
-
 
 ## 命令参考
 
