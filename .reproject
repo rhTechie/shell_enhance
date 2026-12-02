@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<SylixOSSetting>
+    <BaseSetting Profile="standard" ProjectType="SylixOSKoProject" RealEvoVer="6.5.0 Ultimate" TlsVersion="SylixOS_COM_LTS_3.6.5"/>
+    <OutputSetting>
+        <OutputPath Name="Output" Path="Release:Debug" TreeNode="Output"/>
+        <OutputPath Name="Debug" Path="Debug" TreeNode="Debug"/>
+        <OutputPath Name="Release" Path="Release" TreeNode="Release"/>
+    </OutputSetting>
+    <BuildSetting CoustomCfgMakefile="false" NeedReBuild="false" NotScanSourceFile="false"/>
+    <DeviceSetting DevName="10.13.21.42" WorkDir="/apps"/>
+    <UploadPath>
+        <PairItem key="$(WORKSPACE_shell_enhance)/$(Output)/strip/shell_enhance.ko" value="/apps/shell_enhance.ko"/>
+    </UploadPath>
+    <ExtDevNames/>
+</SylixOSSetting>

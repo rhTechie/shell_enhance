@@ -1,0 +1,40 @@
+/*********************************************************************************************************
+**
+**                                    shell_enhance - enhanced shell commands
+**
+**  File      : enhelp.c
+**  Purpose   : "enhelp" - show help for the shell_enhance command set.
+**
+**  Usage     : enhelp
+**
+**  Return codes:
+**    0  always
+**
+**  Notes:
+**    - Help text is intentionally ASCII only so it renders on any console.
+**
+*********************************************************************************************************/
+
+#define __SYLIXOS_KERNEL
+#include "shell_enhance.h"
+
+INT se_enhelp(INT argc, PCHAR argv[])
+{
+    (VOID)argc;
+    (VOID)argv;
+
+    puts("shell_enhance commands:");
+    puts("  encd [dir|-]");
+    puts("      change directory; '-' returns to previous directory; no arg goes home");
+    puts("  enrm [-r] [-f] [-v] [--allow-top] <path> ...");
+    puts("      remove files/directories; -r recursive, -f force, -v verbose, --allow-top");
+    puts("  enhelp");
+    puts("      show shell_enhance command help");
+    puts("  enmode [on|off|status]");
+    puts("      enter/leave enhanced mode; cd/rm become enhanced in mode");
+    puts("");
+    puts("In enhanced mode, the built-in 'cd' and 'rm' commands use the encd and");
+    puts("enrm semantics described above.");
+
+    return 0;
+}
