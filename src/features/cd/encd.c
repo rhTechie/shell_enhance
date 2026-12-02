@@ -19,30 +19,78 @@
 **
 **  Return codes:
 **    0  success
-**    1  chdir / home-lookup / locking failure
+**    1  chdir / home-lookup / session state failure
 **    2  argument error (more than one argument, before any state change)
 **
 **  Notes:
 **    - Shell keyword callbacks execute in the calling shell thread, so chdir()
 **      changes the working directory of that shell only.
-**    - The previous-directory state below is deliberately MODULE-GLOBAL.  It is
-**      shared by every shell/thread that invokes this module: "encd -" history
-**      is one slot for the whole module, not one slot per tty.  Two shells can
-**      therefore overwrite each other's remembered directory.  This is
-**      intentional and documented here.
+**    - Each shell thread owns its previous-directory slot. Both cd and encd
+**      update that slot, and changing the mode leaves the history available.
 **
 *********************************************************************************************************/
 
 #include "shell_enhance.h"
+#include <pthread.h>
 
-/*********************************************************************************************************
-**  Previous-directory state (module-global, shared by all shells - see note above).
-**  Protected by se_prev_lock.  Never hold se_prev_lock across chdir() or a
-**  user-home lookup.
-*********************************************************************************************************/
-static CHAR se_prev_path[SE_PATH_MAX];
-static BOOL se_prev_valid = LW_FALSE;
+static pthread_key_t se_prev_key;
+static BOOL se_prev_key_ready = LW_FALSE;
 
+INT se_cd_history_init (VOID)
+{
+    INT iError = pthread_key_create(&se_prev_key, free);
+
+    if (iError == ERROR_NONE) {
+        se_prev_key_ready = LW_TRUE;
+    }
+
+    return (iError);
+}
+
+VOID se_cd_history_destroy (VOID)
+{
+    if (se_prev_key_ready) {
+        (VOID)pthread_key_delete(se_prev_key);
+        se_prev_key_ready = LW_FALSE;
+    }
+}
+
+/*
+ * Reserve storage before chdir() so the commit on success cannot fail.
+ * Base cd() and chdir() have the same implementation.
+ */
+INT se_cd_change (CPCHAR pcPath)
+{
+    PCHAR pcPrev = pthread_getspecific(se_prev_key);
+    CHAR  cOldPath[SE_PATH_MAX];
+    INT   iError;
+
+    if (pcPrev == LW_NULL) {
+        pcPrev = malloc(SE_PATH_MAX);
+        if (pcPrev == LW_NULL) {
+            errno = ENOMEM;
+            return (-1);
+        }
+        pcPrev[0] = '\0';
+
+        iError = pthread_setspecific(se_prev_key, pcPrev);
+        if (iError != ERROR_NONE) {
+            free(pcPrev);
+            errno = iError;
+            return (-1);
+        }
+    }
+
+    ioDefPathGet(cOldPath);
+    cOldPath[SE_PATH_MAX - 1] = '\0';
+
+    iError = chdir(pcPath);
+    if (iError == ERROR_NONE) {
+        memcpy(pcPrev, cOldPath, strlen(cOldPath) + 1);
+    }
+
+    return (iError);
+}
 /*********************************************************************************************************
 **  Function   : se_encdUsage
 **  Description: print usage text.
@@ -54,31 +102,6 @@ static VOID se_encdUsage (FILE *pfileOut)
     fprintf(pfileOut, "  encd -           change to the previous working directory\n");
     fprintf(pfileOut, "  encd <path>      change to <path> ('~' and '~/' are expanded)\n");
     fprintf(pfileOut, "  encd -h|--help   show this help\n");
-}
-/*********************************************************************************************************
-**  Function   : se_encdPrevLock
-**  Description: acquire se_prev_lock.  Returns ERROR_NONE on success, -1 on failure
-**               (an error has already been printed).
-*********************************************************************************************************/
-static INT se_encdPrevLock (VOID)
-{
-    ULONG ulError = API_SemaphoreMPend(se_prev_lock, LW_OPTION_WAIT_INFINITE);
-
-    if (ulError != (ULONG)ERROR_NONE) {
-        fprintf(stderr, "encd: failed to lock previous-directory state (error %lu)\n",
-                (unsigned long)ulError);
-        return (-1);
-    }
-
-    return (ERROR_NONE);
-}
-/*********************************************************************************************************
-**  Function   : se_encdPrevUnlock
-**  Description: release se_prev_lock.
-*********************************************************************************************************/
-static VOID se_encdPrevUnlock (VOID)
-{
-    (VOID)API_SemaphoreMPost(se_prev_lock);
 }
 /*********************************************************************************************************
 **  Function   : se_encdHome
@@ -107,10 +130,7 @@ INT se_encd (INT argc, PCHAR argv[])
     INT      iLen;
     INT      iErrNo;
     BOOL     bFromPrev = LW_FALSE;
-    BOOL     bShowPath = LW_FALSE;
     PCHAR    pcArg     = LW_NULL;
-    CHAR     cOldPath[SE_PATH_MAX];
-    CHAR     cNewPath[SE_PATH_MAX];
     CHAR     cDest[SE_PATH_MAX];
 
     /*
@@ -148,44 +168,23 @@ INT se_encd (INT argc, PCHAR argv[])
 
         if (strcmp(pcArg, "-") == 0) {
             bFromPrev = LW_TRUE;
-            bShowPath = LW_TRUE;
         }
     }
 
-    /*
-     * Capture the old working directory FIRST (per-shell IO environment).
-     */
-    ioDefPathGet(cOldPath);
-    cOldPath[SE_PATH_MAX - 1] = '\0';
-
-    /*
-     * Resolve the destination string.  The previous-directory slot is read and
-     * released before chdir(); user-home lookup likewise happens unlocked.
-     */
     if (iArgC == 1) {
         if (se_encdHome(cDest) != ERROR_NONE) {
             (VOID)snprintf(cDest, SE_PATH_MAX, "%s", "/");
         }
 
     } else if (bFromPrev) {
-        if (se_encdPrevLock() != ERROR_NONE) {
-            return (1);
-        }
+        CPCHAR pcPrev = pthread_getspecific(se_prev_key);
 
-        if ((se_prev_valid != LW_TRUE) || (se_prev_path[0] == '\0')) {
-            se_encdPrevUnlock();
+        if ((pcPrev == LW_NULL) || (pcPrev[0] == '\0')) {
             fprintf(stderr, "encd: no previous directory\n");
             return (1);
         }
 
-        iLen = snprintf(cDest, SE_PATH_MAX, "%s", se_prev_path);
-
-        se_encdPrevUnlock();
-
-        if ((iLen < 0) || (iLen >= SE_PATH_MAX)) {
-            fprintf(stderr, "encd: previous directory path too long\n");
-            return (1);
-        }
+        strcpy(cDest, pcPrev);
 
     } else if (pcArg[0] == '~') {
         if ((pcArg[1] == '\0') || (pcArg[1] == '/')) {
@@ -232,42 +231,22 @@ INT se_encd (INT argc, PCHAR argv[])
      * Perform the directory change.  On failure, previous-directory state is
      * left untouched and nothing is printed to stdout.
      */
-    if (chdir(cDest) != 0) {
+    if (se_cd_change(cDest) != ERROR_NONE) {
         iErrNo = errno;
         fprintf(stderr, "encd: %s: %s\n", cDest, strerror(iErrNo));
         return (1);
     }
 
     /*
-     * Capture the new absolute working directory.
-     */
-    ioDefPathGet(cNewPath);
-    cNewPath[SE_PATH_MAX - 1] = '\0';
-
-    /*
-     * Remember the old working directory for a future "encd -".
-     */
-    if (se_encdPrevLock() != ERROR_NONE) {
-        return (1);
-    }
-
-    iLen = snprintf(se_prev_path, SE_PATH_MAX, "%s", cOldPath);
-
-    if (iLen < 0) {
-        se_prev_path[0]  = '\0';
-        se_prev_valid    = LW_FALSE;
-    } else {
-        se_prev_path[SE_PATH_MAX - 1] = '\0';
-        se_prev_valid = LW_TRUE;
-    }
-
-    se_encdPrevUnlock();
-
-    /*
      * "encd -" is bash-like: print the new absolute working directory.  Plain
      * "encd <path>" stays quiet so that scripts are not disturbed.
      */
-    if (bShowPath) {
+    if (bFromPrev) {
+        CHAR cNewPath[SE_PATH_MAX];
+
+        ioDefPathGet(cNewPath);
+        cNewPath[SE_PATH_MAX - 1] = '\0';
+
         if (cNewPath[0] != '\0') {
             fprintf(stdout, "%s\n", cNewPath);
         } else {

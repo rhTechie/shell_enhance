@@ -219,7 +219,10 @@ static INT se_enmode_deactivate(VOID)
 {
     SE_TSHELL_PROMPT_CTX *ctx;
 
-    (VOID)API_ThreadSetNotePad(API_ThreadIdSelf(), SE_NOTE_MODE, 0);
+    if (API_ThreadSetNotePad(API_ThreadIdSelf(), SE_NOTE_MODE, 0) != ERROR_NONE) {
+        fprintf(stderr, "shell_enhance: cannot disable enhanced mode (notepad update failed)\n");
+        return 1;
+    }
 
     ctx = se_prompt_ctx();
     if (se_prompt_ctx_valid(ctx) && se_prompt_marker_active()) {

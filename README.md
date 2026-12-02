@@ -18,7 +18,13 @@
      encd [dir|-]
          change directory; '-' returns to previous directory; no arg goes home
      enrm [-r] [-f] [-v] [--allow-top] <path> ...
-         remove files/directories; -r recursive, -f force, -v verbose, --allow-top
+         remove files and directories
+     --allow-top
+         Allow removal of an entry directly under /, such as /testdir.
+         By default, enrm refuses to remove these entries.
+         The root directory / remains protected.
+
+   Example: enrm -r --allow-top /testdir
      enhelp
          show shell_enhance command help
      enmode [on|off|status]
@@ -56,8 +62,8 @@
 | --- | --- | --- | --- |
 | 模式管理 | — | `enmode` | 切换或查看当前会话的增强模式；<br />每个 Shell 会话独立保存自己的增强模式状态，`enmode` 的切换只对当前会话生效。 |
 | 命令帮助 | — | `enhelp` | 查看模块命令说明 |
-| 目录切换 | `cd` | `encd` | 用法参考 Linux |
-| 文件删除 | `rm` | `enrm` | 用法参考 Linux |
+| 目录切换 | `cd` | `encd` | 参考 linux |
+| 文件删除 | `rm` | `enrm` | 参考 linux，新增自定义参数 `--allow-top`保护根目录 |
 
   > 仅在 SylixOS Base 3.9.0 上验证；
   >

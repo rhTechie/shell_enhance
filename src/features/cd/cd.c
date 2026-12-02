@@ -7,7 +7,8 @@
 **
 **  When enhanced mode is OFF the wrapper reproduces the builtin "cd" command
 **  (SylixOS ttinyShellFsCmd.c: __tshellFsCmdCd) byte for byte: same argument
-**  handling, same messages, same errno interpretation and same return codes.
+**  handling, messages and return codes. Successful changes also update the
+**  session's previous directory.
 **  When enhanced mode is ON the wrapper dispatches to the enhanced
 **  implementation se_encd() (encd.c).
 **
@@ -37,10 +38,10 @@ static INT se_cd_builtin (INT argc, PCHAR argv[])
     if (argc == 1) {
         if (API_TShellGetUserHome(getuid(), cPath,
                                   MAX_FILENAME_LENGTH) == ERROR_NONE) {
-            iError = cd(cPath);
+            iError = se_cd_change(cPath);
 
         } else {
-            iError = cd(PX_STR_ROOT);
+            iError = se_cd_change(PX_STR_ROOT);
         }
 
     } else {
@@ -55,10 +56,10 @@ static INT se_cd_builtin (INT argc, PCHAR argv[])
                 return  (-ERROR_TSHELL_EUSER);
             }
             lib_strlcat(cPath, pcTail, MAX_FILENAME_LENGTH);
-            iError = cd(cPath);
+            iError = se_cd_change(cPath);
 
         } else {
-            iError = cd(argv[1]);
+            iError = se_cd_change(argv[1]);
         }
     }
 

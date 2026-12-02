@@ -32,9 +32,11 @@ typedef struct {
     CHAR  nor_color[SE_PS_COLOR_SIZE];
 } SE_TSHELL_PROMPT_CTX;
 
-extern LW_OBJECT_HANDLE se_prev_lock;
 extern LW_OBJECT_HANDLE se_delete_lock;
 
+INT se_cd_history_init(VOID);
+VOID se_cd_history_destroy(VOID);
+INT se_cd_change(CPCHAR path);
 INT se_encd(INT argc, PCHAR argv[]);
 INT se_enrm(INT argc, PCHAR argv[]);
 INT se_enhelp(INT argc, PCHAR argv[]);

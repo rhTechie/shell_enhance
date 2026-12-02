@@ -42,6 +42,7 @@
 **      ancestors hidden behind symlinks are caught as well.
 **    - Every entry is examined with lstat(); only a real directory is
 **      recursed into, everything else (including symlinks) is unlinked.
+**      A trailing '/' requires the final entry itself to be a directory.
 **    - One path buffer is allocated per se_enrm() invocation and shared by
 **      all recursion levels, so recursive frames stay small.
 **    - Directory children are snapshotted on the heap and the DIR is closed
@@ -58,6 +59,7 @@
 *********************************************************************************************************/
 
 #include "shell_enhance.h"
+#include "enrm_help.h"
 
 /*********************************************************************************************************
 **  Internal result codes for path canonicalisation.
@@ -86,8 +88,8 @@ static VOID se_enrmUsage (FILE *pfileOut)
     fprintf(pfileOut, "  -r, -R, --recursive  remove directories and their contents recursively\n");
     fprintf(pfileOut, "  -f, --force          ignore missing paths; report all other errors\n");
     fprintf(pfileOut, "  -v, --verbose        print each path that is removed\n");
-    fprintf(pfileOut, "      --allow-top      allow removing an entry directly below /\n");
     fprintf(pfileOut, "  -h, --help           show this help\n");
+    fputs(SE_ENRM_ALLOW_TOP_HELP, pfileOut);
 }
 
 static BOOL se_enrmExtraDots (CPCHAR pcComponent)
@@ -349,8 +351,9 @@ static INT se_enrmPhysPath (CPCHAR pcIn, PCHAR pcOut, size_t stOutSize)
 **               symlink plus '..' is resolved with POSIX semantics.  The final
 **               component is appended verbatim so a symlink there is never
 **               followed.  Trailing '/' characters are stripped before the
-**               basename is extracted.  This deliberately differs from Base
-**               _PathCondense()'s lexical '..' handling.
+**               basename is extracted, and their directory constraint is
+**               passed to the removal step.  The physical parent walk differs
+**               from Base _PathCondense()'s lexical '..' handling.
 **
 **               Root/top-level guards and the lexical cwd fast path run on the
 **               resulting physical target.  Finally, a directory target is
@@ -361,13 +364,14 @@ static INT se_enrmPhysPath (CPCHAR pcIn, PCHAR pcOut, size_t stOutSize)
 **               pcDst  - output buffer (SE_PATH_MAX bytes), also the walk buffer
 **               pcWork - scratch buffer (SE_PATH_MAX bytes)
 **               pcSrc  - operand as typed by the user
+**               pbRequireDir - output flag for an operand ending in '/'
 **
 **  Return     : SE_CANON_OK    path built in pcDst
 **               SE_CANON_ERROR failure, message already printed
 **               SE_CANON_SKIP  missing path ignored because of --force
 *********************************************************************************************************/
 static INT se_enrmCanon (PCHAR pcDst, PCHAR pcWork, CPCHAR pcSrc,
-                         BOOL bAllowTop, BOOL bForce)
+                         BOOL bAllowTop, BOOL bForce, BOOL *pbRequireDir)
 {
     struct stat stCheck;
     CHAR        cLexCwd[SE_PATH_MAX];
@@ -416,9 +420,10 @@ static INT se_enrmCanon (PCHAR pcDst, PCHAR pcWork, CPCHAR pcSrc,
     memcpy(pcWork, pcSrc, stLen + 1);
 
     /*
-     * Strip trailing '/' characters.  A path consisting only of slashes is the
-     * root directory and is never removable.
+     * Keep the directory constraint separately so lstat() sees the literal
+     * final entry.  A path consisting only of slashes is the root directory.
      */
+    *pbRequireDir = (pcWork[stLen - 1] == '/');
     while ((stLen > 0) && (pcWork[stLen - 1] == '/')) {
         stLen--;
     }
@@ -685,7 +690,7 @@ static INT se_enrmCanon (PCHAR pcDst, PCHAR pcWork, CPCHAR pcSrc,
 **  Return     : 0 success, 1 failure.
 *********************************************************************************************************/
 static INT se_enrmRemove (PCHAR pcPath, struct stat *pstat, INT iDepth,
-                          BOOL bRecursive, BOOL bForce, BOOL bVerbose)
+                          BOOL bRequireDir, BOOL bRecursive, BOOL bForce, BOOL bVerbose)
 {
     DIR           *pdir;
     struct dirent *pde;
@@ -735,6 +740,11 @@ static INT se_enrmRemove (PCHAR pcPath, struct stat *pstat, INT iDepth,
     }
 
     if (!S_ISDIR(pstat->st_mode)) {
+        if (bRequireDir) {
+            fprintf(stderr, "enrm: %s/: %s\n", pcPath, strerror(ENOTDIR));
+            return (1);
+        }
+
         /*
          * Never traverse a symlink or a non-directory: unlink the entry itself.
          * Mirror the builtin "rm" and refuse to unlink a busy regular file
@@ -915,7 +925,7 @@ static INT se_enrmRemove (PCHAR pcPath, struct stat *pstat, INT iDepth,
             pcPath[stBaseLen] = '/';
             memcpy(&pcPath[stBaseLen + 1], pnode->name, stNameLen + 1);
 
-            if (se_enrmRemove(pcPath, pstat, iDepth + 1, bRecursive,
+            if (se_enrmRemove(pcPath, pstat, iDepth + 1, LW_FALSE, bRecursive,
                               bForce, bVerbose) != 0) {
                 iResult = 1;
             }
@@ -969,6 +979,7 @@ INT se_enrm (INT argc, PCHAR argv[])
     BOOL         bHelp      = LW_FALSE;
     BOOL         bEndOpts   = LW_FALSE;
     BOOL         bHavePath  = LW_FALSE;
+    BOOL         bRequireDir;
 
     /*
      * Serialize concurrent deletions.  Every return path below posts the lock.
@@ -1098,7 +1109,7 @@ INT se_enrm (INT argc, PCHAR argv[])
             continue;
         }
 
-        iCanon = se_enrmCanon(pcPath, pcWork, pcArg, bAllowTop, bForce);
+        iCanon = se_enrmCanon(pcPath, pcWork, pcArg, bAllowTop, bForce, &bRequireDir);
 
         if (iCanon == SE_CANON_SKIP) {
             continue;
@@ -1109,7 +1120,7 @@ INT se_enrm (INT argc, PCHAR argv[])
             continue;
         }
 
-        if (se_enrmRemove(pcPath, pstat, 0, bRecursive, bForce, bVerbose) != 0) {
+        if (se_enrmRemove(pcPath, pstat, 0, bRequireDir, bRecursive, bForce, bVerbose) != 0) {
             iResult = 1;
         }
     }

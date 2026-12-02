@@ -1,5 +1,6 @@
 #define __SYLIXOS_KERNEL
 #include "shell_enhance.h"
+#include "features/rm/enrm_help.h"
 
 /*
  * shell_enhance: registers the "encd", "enrm", "enhelp", "enmode", "cd" and
@@ -12,7 +13,6 @@
  * Update by uploading a new file and rebooting, then loading it.
  */
 
-LW_OBJECT_HANDLE se_prev_lock   = LW_OBJECT_HANDLE_INVALID;
 LW_OBJECT_HANDLE se_delete_lock = LW_OBJECT_HANDLE_INVALID;
 
 static BOOL command_registered = LW_FALSE;
@@ -38,11 +38,13 @@ static VOID se_add_shell_metadata(VOID)
     API_TShellFormatAdd("rm", " [-f] file name");
 
     API_TShellHelpAdd("encd", "change directory; '-' returns to previous directory; no arg goes home\n");
-    API_TShellHelpAdd("enrm", "remove files/directories; -r recursive, -f force, -v verbose, --allow-top\n");
+    API_TShellHelpAdd("enrm", "Remove files and directories.\n\n"
+                     SE_ENRM_ALLOW_TOP_HELP);
     API_TShellHelpAdd("enhelp", "show shell_enhance command help\n");
     API_TShellHelpAdd("enmode", "enter/leave enhanced mode; cd/rm become enhanced in mode\n");
     API_TShellHelpAdd("cd", "change directory; in enhanced mode '-' returns to previous directory\n");
-    API_TShellHelpAdd("rm", "remove a file; in enhanced mode supports -r/-v/--allow-top and multiple paths\n");
+    API_TShellHelpAdd("rm", "Remove a file. Enhanced mode supports multiple paths and enrm options.\n\n"
+                     SE_ENRM_ALLOW_TOP_HELP);
 }
 
 /*
@@ -85,10 +87,8 @@ INT module_init(VOID)
         return LW_INIT_RET_UNLOAD_DISALLOW;
     }
 
-    se_prev_lock = API_SemaphoreMCreate("se_prev_lock", LW_PRIO_DEF_CEILING,
-                                        SE_MUTEX_OPTION, LW_NULL);
-    if (se_prev_lock == LW_OBJECT_HANDLE_INVALID) {
-        printf("shell_enhance: cannot create se_prev_lock\n");
+    if (se_cd_history_init() != ERROR_NONE) {
+        printf("shell_enhance: cannot initialize directory history\n");
         return LW_INIT_RET_ERROR;
     }
 
@@ -96,7 +96,7 @@ INT module_init(VOID)
                                           SE_MUTEX_OPTION, LW_NULL);
     if (se_delete_lock == LW_OBJECT_HANDLE_INVALID) {
         printf("shell_enhance: cannot create se_delete_lock\n");
-        API_SemaphoreMDelete(&se_prev_lock);
+        se_cd_history_destroy();
         return LW_INIT_RET_ERROR;
     }
 
@@ -105,7 +105,7 @@ INT module_init(VOID)
     if (registered <= 0) {
         printf("shell_enhance: cannot register shell keywords\n");
         API_SemaphoreMDelete(&se_delete_lock);
-        API_SemaphoreMDelete(&se_prev_lock);
+        se_cd_history_destroy();
         return LW_INIT_RET_ERROR;
     }
 
@@ -127,7 +127,7 @@ VOID module_exit(VOID)
 {
     if (command_registered) {
         /* Normal unload is refused by the loader.  A registered shell
-         * callback continues to own these mutexes and this module code
+         * callback continues to use module state and code
          * until system restart.
          */
         return;
@@ -136,7 +136,5 @@ VOID module_exit(VOID)
     if (se_delete_lock != LW_OBJECT_HANDLE_INVALID) {
         API_SemaphoreMDelete(&se_delete_lock);
     }
-    if (se_prev_lock != LW_OBJECT_HANDLE_INVALID) {
-        API_SemaphoreMDelete(&se_prev_lock);
-    }
+    se_cd_history_destroy();
 }

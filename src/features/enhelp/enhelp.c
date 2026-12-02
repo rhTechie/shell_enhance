@@ -17,6 +17,7 @@
 
 #define __SYLIXOS_KERNEL
 #include "shell_enhance.h"
+#include "features/rm/enrm_help.h"
 
 INT se_enhelp(INT argc, PCHAR argv[])
 {
@@ -27,7 +28,8 @@ INT se_enhelp(INT argc, PCHAR argv[])
     puts("  encd [dir|-]");
     puts("      change directory; '-' returns to previous directory; no arg goes home");
     puts("  enrm [-r] [-f] [-v] [--allow-top] <path> ...");
-    puts("      remove files/directories; -r recursive, -f force, -v verbose, --allow-top");
+    puts("      remove files and directories");
+    fputs(SE_ENRM_ALLOW_TOP_HELP, stdout);
     puts("  enhelp");
     puts("      show shell_enhance command help");
     puts("  enmode [on|off|status]");
