@@ -41,6 +41,13 @@ INT se_encd(INT argc, PCHAR argv[]);
 INT se_enrm(INT argc, PCHAR argv[]);
 INT se_enhelp(INT argc, PCHAR argv[]);
 INT se_enmode(INT argc, PCHAR argv[]);
+INT se_find(INT argc, PCHAR argv[]);
+INT se_find_shell(INT argc, PCHAR argv[]);
+INT se_grep(INT argc, PCHAR argv[]);
+INT se_grep_shell(INT argc, PCHAR argv[]);
+INT se_run_worker(const char *name, INT (*run)(PVOID), PVOID data);
+INT se_run_command(INT (*command)(INT, PCHAR []), INT argc, PCHAR argv[], INT failure);
+INT se_ensh(INT argc, PCHAR argv[]);
 INT se_cd_wrapper(INT argc, PCHAR argv[]);
 INT se_rm_wrapper(INT argc, PCHAR argv[]);
 

@@ -34,6 +34,13 @@ INT se_enhelp(INT argc, PCHAR argv[])
     puts("      show shell_enhance command help");
     puts("  enmode [on|off|status]");
     puts("      enter/leave enhanced mode; cd/rm become enhanced in mode");
+    puts("  find [path ...] [-name pattern] [-type type] [-maxdepth N] [-print]");
+    puts("      find filesystem entries (find --help)");
+    puts("  grep [options] pattern [file ...]");
+    puts("      filter lines from files or standard input (grep --help)");
+    puts("  ensh 'command [| command] [; command | && command | || command]'");
+    puts("      run assignments and commands with |, ;, && and || (ensh --help)");
+    puts("      example: ensh 'A=1; B=2'");
     puts("");
     puts("In enhanced mode, the built-in 'cd' and 'rm' commands use the encd and");
     puts("enrm semantics described above.");

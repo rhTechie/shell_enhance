@@ -22,7 +22,14 @@ src/features/cd/cd.c \
 src/features/rm/enrm.c \
 src/features/rm/rm.c \
 src/features/enhelp/enhelp.c \
-src/features/enmode/enmode.c
+src/features/enmode/enmode.c \
+src/features/find/find.c \
+src/command_worker.c \
+src/features/grep/grep.c \
+src/features/ensh/ensh_capture.c \
+src/features/ensh/ensh_source.c \
+src/features/ensh/ensh_parse.c \
+src/features/ensh/ensh.c
 
 #*********************************************************************************************************
 # Header file search path
