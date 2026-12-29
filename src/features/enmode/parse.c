@@ -1,8 +1,8 @@
-#include "ensh.h"
+#include "enmode.h"
 
 static BOOL se_syntax_error(size_t stage, const char *reason)
 {
-    fprintf(stderr, "ensh: invalid command expression at stage %u: %s\n",
+    fprintf(stderr, "enmode: invalid command expression at stage %u: %s\n",
             (unsigned)stage, reason);
     return LW_FALSE;
 }
@@ -35,23 +35,23 @@ static const char *se_word_end(const char *p)
     return quote ? NULL : p;
 }
 
-static SE_ENSH_OPERATOR se_operator(const char **cursor)
+static SE_MODE_OPERATOR se_operator(const char **cursor)
 {
     const char *p = *cursor;
 
     if (*p == '\0') {
-        return SE_ENSH_END;
+        return SE_MODE_END;
     }
     if (*p == ';') {
         *cursor = p + 1;
-        return SE_ENSH_SEQUENCE;
+        return SE_MODE_SEQUENCE;
     }
     if (p[1] == *p) {
         *cursor = p + 2;
-        return *p == '|' ? SE_ENSH_OR : SE_ENSH_AND;
+        return *p == '|' ? SE_MODE_OR : SE_MODE_AND;
     }
     *cursor = p + 1;
-    return SE_ENSH_PIPE;  /* The caller rejects standalone '&'. */
+    return SE_MODE_PIPE;  /* The caller rejects standalone '&'. */
 }
 
 /* A NULL output validates syntax only. Expand at execution time, after
@@ -120,12 +120,15 @@ BOOL se_source_path(const char *command, char *path)
     return used != 0;
 }
 
+/* Keep native ll (owns a DIR across cancellation) and external uname
+ * (TinyShell combines stderr with stdout) outside pipeline workers. */
+const char *const se_pipeline_commands[] = {
+    "cat", "dmesg", "echo", "find", "grep", "ls", "lsmod", "ps", "pwd", NULL
+};
+
 static BOOL se_check_stage(const char *command, size_t words, BOOL pipeline, size_t stage,
-                           SE_ENSH_STAGE *entry)
+                           SE_MODE_STAGE *entry)
 {
-    static const char *const allowed[] = {
-        "dmesg", "echo", "find", "grep", "ps", "pwd"
-    };
     size_t len = strcspn(command, " ");
     const char *equals = memchr(command, '=', len);
 
@@ -142,8 +145,8 @@ static BOOL se_check_stage(const char *command, size_t words, BOOL pipeline, siz
                                           "separate assignments with ';'");
         }
     }
-    if (len == 4 && !strncmp(command, "ensh", len)) {
-        return se_syntax_error(stage, "nested ensh is not supported");
+    if (!pipeline) {
+        return LW_TRUE;
     }
     if (len == 3 && !strncmp(command, "cat", len)) {
         entry->kind = SE_CAT;
@@ -153,15 +156,13 @@ static BOOL se_check_stage(const char *command, size_t words, BOOL pipeline, siz
         entry->kind = SE_LS;
         return words <= 2 || se_syntax_error(stage, "ls accepts at most one path");
     }
-    if (!pipeline) {
-        return LW_TRUE;
-    }
-    for (size_t i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++) {
-        if (len == strlen(allowed[i]) && !strncmp(command, allowed[i], len)) {
+    for (size_t i = 0; se_pipeline_commands[i]; i++) {
+        const char *name = se_pipeline_commands[i];
+        if (len == strlen(name) && !strncmp(command, name, len)) {
             return LW_TRUE;
         }
     }
-    fprintf(stderr, "ensh: unsupported pipeline command at stage %u: %.*s\n",
+    fprintf(stderr, "enmode: unsupported pipeline command at stage %u: %.*s\n",
             (unsigned)stage, (int)len, command);
     return LW_FALSE;
 }
@@ -169,11 +170,11 @@ static BOOL se_check_stage(const char *command, size_t words, BOOL pipeline, siz
 /* Parse every stage before running any of them, including skipped branches.
  * Keep the original quoting for API_TShellExec. Only separators and unquoted
  * whitespace are normalized. Each additional stage needs a separator and a word. */
-BOOL se_ensh_parse(SE_ENSH_PLAN *plan, const char *expression)
+BOOL se_mode_parse(SE_MODE_PLAN *plan, const char *expression)
 {
     const char *cursor = expression;
     char *out = plan->line;
-    SE_ENSH_OPERATOR previous = SE_ENSH_END;
+    SE_MODE_OPERATOR previous = SE_MODE_END;
 
     plan->count = 0;
     if (strlen(expression) >= sizeof(plan->line) || strchr(expression, '\r') ||
@@ -184,11 +185,14 @@ BOOL se_ensh_parse(SE_ENSH_PLAN *plan, const char *expression)
         size_t stage = plan->count + 1;
         size_t words = 0;
         char *command = out;
-        SE_ENSH_OPERATOR next;
+        SE_MODE_OPERATOR next;
 
         cursor += strspn(cursor, " \t");
-        if (!*cursor && previous == SE_ENSH_SEQUENCE) {
-            return LW_TRUE;  /* Allow a trailing semicolon. */
+        if (!*cursor || *cursor == '#') {
+            /* Treat a comment at a command boundary like end of input.
+             * Never execute a delimiter appearing inside that comment. */
+            return previous == SE_MODE_SEQUENCE ||
+                   se_syntax_error(stage, "missing command");
         }
         while (*cursor && !strchr(";|&", *cursor)) {
             const char *end = se_word_end(cursor);
@@ -214,8 +218,8 @@ BOOL se_ensh_parse(SE_ENSH_PLAN *plan, const char *expression)
         }
         next = se_operator(&cursor);
         *out++ = '\0';
-        SE_ENSH_STAGE entry = {(unsigned short)(command - plan->line), SE_NATIVE, next};
-        if (!se_check_stage(command, words, previous == SE_ENSH_PIPE || next == SE_ENSH_PIPE,
+        SE_MODE_STAGE entry = {(unsigned short)(command - plan->line), SE_NATIVE, next};
+        if (!se_check_stage(command, words, previous == SE_MODE_PIPE || next == SE_MODE_PIPE,
                             stage, &entry)) {
             return LW_FALSE;
         }
@@ -223,7 +227,7 @@ BOOL se_ensh_parse(SE_ENSH_PLAN *plan, const char *expression)
             return se_syntax_error(stage, "invalid path or variable");
         }
         plan->stages[plan->count++] = entry;
-        if (next == SE_ENSH_END) {
+        if (next == SE_MODE_END) {
             return LW_TRUE;
         }
         previous = next;

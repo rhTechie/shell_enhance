@@ -1,4 +1,4 @@
-#include "ensh.h"
+#include "enmode.h"
 
 #include <fcntl.h>
 
@@ -59,7 +59,7 @@ INT se_source_run(SE_SOURCE *source, SE_COMMAND_KIND kind, const char *command)
     int result;
 
     if (!se_source_path(command, path)) {
-        fprintf(stderr, "ensh: invalid path or variable in %s\n", command);
+        fprintf(stderr, "enmode: invalid path or variable in %s\n", command);
         return -1;
     }
     if (kind == SE_LS && !strcmp(path, "-l")) {
@@ -102,14 +102,14 @@ INT se_source_run(SE_SOURCE *source, SE_COMMAND_KIND kind, const char *command)
             const char *slash = strrchr(path, '/');
             result = fprintf(stdout, "%s\n", slash ? slash + 1 : path) < 0 ? -1 : 0;
         } else if (S_ISFIFO(info.st_mode)) {
-            fprintf(stderr, "ensh: cat: %s: FIFO input is not supported\n", path);
+            fprintf(stderr, "enmode: cat: %s: FIFO input is not supported\n", path);
             return -1;
         } else {
             result = se_source_cat(source->fd);
         }
     }
     if (result || fflush(stdout) == EOF || ferror(stdout)) {
-        fprintf(stderr, "ensh: %s: %s\n", command, strerror(errno ? errno : EIO));
+        fprintf(stderr, "enmode: %s: %s\n", command, strerror(errno ? errno : EIO));
         return -1;
     }
     return 0;

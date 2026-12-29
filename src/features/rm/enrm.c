@@ -113,12 +113,13 @@ static BOOL se_enrmExtraDots (CPCHAR pcComponent)
 **               pcIn       - absolute input path
 **               pcOut      - output buffer for the resolved physical path
 **               stOutSize  - size of pcOut
+**               bCompleting - reject any remaining '..' during completion
 **
 **  Return     : 0 success, -1 failure (errno reflects the reason).
 **
 **  Note       : Non-recursive; all work buffers are on the stack.
 *********************************************************************************************************/
-static INT se_enrmPhysPath (CPCHAR pcIn, PCHAR pcOut, size_t stOutSize)
+static INT se_enrmPhysPath (CPCHAR pcIn, PCHAR pcOut, size_t stOutSize, BOOL bCompleting)
 {
     struct stat statCheck;
     CHAR        cCur[SE_PATH_MAX];                                      /* resolved physical prefix */
@@ -200,6 +201,12 @@ static INT se_enrmPhysPath (CPCHAR pcIn, PCHAR pcOut, size_t stOutSize)
         }
 
         if ((stCompLen == 2) && (pcComp[0] == '.') && (pcComp[1] == '.')) {
+            /* Base condenses each link target before following further
+             * links. A physical walk can then reach a different parent. */
+            if (bCompleting) {
+                errno = EINVAL;
+                return (-1);
+            }
             /*
              * Pop the last component of the physical prefix.  cCur never
              * contains symlinks or ".." components, so this is a plain
@@ -338,6 +345,14 @@ static INT se_enrmPhysPath (CPCHAR pcIn, PCHAR pcOut, size_t stOutSize)
 
     return (0);
 }
+
+/* Completion handles safe leading ../ before this walk. Reject all
+ * remaining backtracking, including inside nested link targets. */
+BOOL se_enrmCompletionDir (CPCHAR pcAbsolute, PCHAR pcPhysical)
+{
+    return se_enrmPhysPath(pcAbsolute, pcPhysical, SE_PATH_MAX, LW_TRUE) == 0;
+}
+
 /*********************************************************************************************************
 **  Function   : se_enrmCanon
 **  Description: Build the target path from a user supplied operand.
@@ -522,7 +537,7 @@ static INT se_enrmCanon (PCHAR pcDst, PCHAR pcWork, CPCHAR pcSrc,
 
     errno = 0;
 
-    if (se_enrmPhysPath(cAbsParent, pcDst, (size_t)SE_PATH_MAX) != 0) {
+    if (se_enrmPhysPath(cAbsParent, pcDst, (size_t)SE_PATH_MAX, LW_FALSE) != 0) {
         iErrNo = errno;
 
         if (bForce && (iErrNo == ENOENT)) {
@@ -620,7 +635,7 @@ static INT se_enrmCanon (PCHAR pcDst, PCHAR pcWork, CPCHAR pcSrc,
      * cwd "/s/deep/sub" where /s/deep -> real/a, the physical grandparent
      * "/s/real" is not a lexical prefix of getcwd().  Fail closed.
      */
-    if (se_enrmPhysPath(cLexCwd, cPhysCwd, (size_t)SE_PATH_MAX) != 0) {
+    if (se_enrmPhysPath(cLexCwd, cPhysCwd, (size_t)SE_PATH_MAX, LW_FALSE) != 0) {
         fprintf(stderr, "enrm: %s: cannot resolve current directory physically\n",
                 pcDst);
         return (SE_CANON_ERROR);

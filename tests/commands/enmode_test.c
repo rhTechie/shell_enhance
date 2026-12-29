@@ -1,9 +1,11 @@
-#include "shell_enhance.h"
+#include "../../src/features/enmode/enmode.h"
 #include <assert.h>
 #include <fcntl.h>
 #include <setjmp.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <stdarg.h>
+#include <termios.h>
 
 int optreset;
 static int task_fd[] = {0, 1, 2};
@@ -15,26 +17,86 @@ static jmp_buf restart, killed;
 static int restart_pending, kill_pending;
 static void *(*worker_entry)(void *);
 static int in_worker, fail_stage, pending_at, copy_threads;
+static int expect_sleep_worker;
 static void *worker_arg;
 
-static unsigned long worker_note;
+static unsigned long worker_note, mode_note;
+static int background;
+
+int API_ThreadGetName(int thread, char *name)
+{
+    assert(thread == API_ThreadIdSelf());
+    strcpy(name, background ? "t_tshellbg" : "t_tshell");
+    return 0;
+}
+
+/* Model a SylixOS tty. The editor must keep unrelated flags intact and
+ * restore the original line discipline before calling the shell. */
+#define TTY_OPTIONS (OPT_LINE | OPT_ECHO | OPT_ABORT | OPT_MON_TRAP | 2)
+static int options = TTY_OPTIONS;
+static char control[NCCS] = {3};
+static int tty;
+static int hangups;
+
+int API_ThreadExit(void *result)
+{
+    assert(!result && tty && options == TTY_OPTIONS && !se_mode_on());
+    hangups++;
+    return 0;
+}
+
+int __wrap_isatty(int fd)
+{
+    return tty && (fd == STD_IN || fd == STD_OUT);
+}
+
+int __wrap_ioctl(int fd, unsigned long request, ...)
+{
+    va_list ap;
+    va_start(ap, request);
+    assert(fd == STD_IN && tty);
+    if (request == FIOGETOPTIONS) {
+        *va_arg(ap, int *) = options;
+    } else if (request == FIOGETCC) {
+        memcpy(va_arg(ap, char *), control, sizeof(control));
+    } else if (request == FIOSETCC) {
+        memcpy(control, va_arg(ap, char *), sizeof(control));
+    } else {
+        assert(request == FIOSETOPTIONS);
+        options = va_arg(ap, int);
+        assert(options == 2 || options == TTY_OPTIONS);
+    }
+    va_end(ap);
+    return 0;
+}
 
 unsigned long API_ThreadCurNotePad(int slot)
 {
     assert(slot == SE_NOTE_MODE);
-    return in_worker ? worker_note : 0;
+    return in_worker ? worker_note : mode_note;
 }
 
 int API_ThreadSetNotePad(int thread, int slot, unsigned long value)
 {
-    assert(in_worker && thread == API_ThreadIdSelf() && slot == SE_NOTE_MODE);
-    worker_note = value;
+    assert(thread == API_ThreadIdSelf() && slot == SE_NOTE_MODE);
+    if (in_worker) {
+        worker_note = value;
+    } else {
+        mode_note = value;
+    }
+    return 0;
+}
+
+int API_TShellGetUserName(uid_t uid, char *name, size_t size)
+{
+    assert(uid == getuid() && size > strlen("tester"));
+    strcpy(name, "tester");
     return 0;
 }
 
 int API_ThreadAttrBuild(LW_CLASS_THREADATTR *attr, size_t size, int prio, int flags, void *arg)
 {
-    assert(!in_worker && safe == 2 && size && prio && flags);
+    assert(!in_worker && safe == (expect_sleep_worker ? 1 : 2) && size && prio && flags);
     attr->arg = arg;
     return 0;
 }
@@ -49,7 +111,8 @@ int API_ThreadInit(const char *name, void *(*entry)(void *), LW_CLASS_THREADATTR
 
 int API_ThreadStartEx(int thread, int join, void **result)
 {
-    assert(!in_worker && safe == 2 && thread == 2 && join && !result);
+    int parent_safe = safe;
+    assert(!in_worker && safe == (expect_sleep_worker ? 1 : 2) && thread == 2 && join && !result);
     if (fail_stage) {
         return 1;
     }
@@ -73,7 +136,7 @@ int API_ThreadStartEx(int thread, int join, void **result)
     optind = index;
     optreset = reset;
     in_worker = 0;
-    safe = 2;
+    safe = parent_safe;
     return 0;
 }
 
@@ -284,6 +347,15 @@ int __wrap_mkstemp(char *path)
 
 int API_TShellExec(const char *command)
 {
+    assert(options == TTY_OPTIONS);
+    assert(control[0] == 3);
+    if (!strcmp(command, "change-tty")) {
+        options = 0;
+        control[0] = 0;
+    }
+    if (tty && !in_worker) {
+        assert(se_mode_on());
+    }
     assert(optind == 1 && optreset == 1);
     optind = 7;
     optreset = 0;
@@ -295,10 +367,20 @@ int API_TShellExec(const char *command)
     strcat(trace, command);
 
     assert(!safe);
+    if (!strncmp(command, "sleep ", 6)) {
+        assert(in_worker == expect_sleep_worker);
+        if (!strcmp(command, "sleep 6")) {
+            longjmp(killed, 1);
+        }
+    }
     if (!strcmp(command, "find stop")) {
         return 130;
     }
-    assert(strncmp(command, "cat ", 4) && strncmp(command, "ls ", 3));
+    if (!strcmp(command, "enmode") || !strncmp(command, "enmode ", 7)) {
+        char *arg = strchr(command, ' ');
+        char *argv[] = {"enmode", arg ? arg + 1 : NULL, NULL};
+        return se_enmode(arg ? 2 : 1, argv);
+    }
     if (!strcmp(command, "echo interrupt")) {
         assert(fputs("partial\n", stdout) >= 0);
         assert(in_worker);
@@ -306,10 +388,17 @@ int API_TShellExec(const char *command)
     } else if (!strcmp(command, "echo source")) {
         assert(task_fd[STD_OUT] != 1);
         assert(write(task_fd[STD_OUT], "ok\n", 3) == 3);
-    } else if (!strncmp(command, "grep ", 5)) {
+    } else if (!strcmp(command, "echo 3") && in_worker) {
+        assert(fputs("3\n", stdout) >= 0);
+    } else if (!strncmp(command, "grep ", 5) && in_worker) {
         char line[16];
         assert(task_fd[STD_IN] != 0);
-        assert(fgets(line, sizeof(line), stdin) && !strcmp(line, "ok\n"));
+        assert(fgets(line, sizeof(line), stdin));
+        if (!strcmp(command, "grep 3")) {
+            assert(!strcmp(line, "3\n"));
+            return 0;
+        }
+        assert(!strcmp(line, "ok\n"));
         if (task_fd[STD_OUT] != 1) {
             assert(fputs(line, stdout) >= 0);
         }
@@ -324,9 +413,9 @@ int API_TShellExec(const char *command)
     return 0;
 }
 
-static void check(const char *expr, int status, const char *calls, const char *reason)
+static void check_with_status(const char *expr, int previous, int status,
+                              const char *calls, const char *reason)
 {
-    char *args[] = {"ensh", (char *)expr, NULL};
     FILE *in = stdin, *out = stdout, *err = stderr;
     char *diagnostic = NULL;
     size_t size;
@@ -336,19 +425,64 @@ static void check(const char *expr, int status, const char *calls, const char *r
     trace[0] = '\0';
     optind = 4;
     optreset = 0;
-    int rc = se_ensh(expr ? 2 : 1, args);
+    int rc = se_mode_execute(expr, previous);
     assert(fclose(stderr) == 0);
     stderr = err;
     if (rc != status || strcmp(trace, calls) ||
         (reason ? !strstr(diagnostic, reason) : size != 0)) {
-        fprintf(stderr, "ensh '%s': rc=%d, calls=%s, stderr=%s\n",
-                expr ? expr : "", rc, trace, diagnostic);
+        fprintf(stderr, "enmode '%s': rc=%d, calls=%s, stderr=%s\n",
+                expr, rc, trace, diagnostic);
         abort();
     }
     assert(!copy_threads && !in_worker && !safe && optind == 4 && optreset == 0);
     assert(stdin == in && stdout == out && task_fd[0] == 0 && task_fd[1] == 1);
     free(diagnostic);
     cases++;
+}
+
+static void check(const char *expr, int status, const char *calls, const char *reason)
+{
+    check_with_status(expr, 0, status, calls, reason);
+}
+
+static void session(int argc, const char *input, const char *calls, const char *expected)
+{
+    int saved_in = dup(STD_IN), saved_out = dup(STD_OUT);
+    FILE *keys = tmpfile(), *display = tmpfile();
+    assert(saved_in >= 0 && saved_out >= 0 && keys && display);
+    assert(fputs(input, keys) >= 0 && fflush(stdout) == 0);
+    rewind(keys);
+    assert(dup2(fileno(keys), STD_IN) == STD_IN);
+    assert(dup2(fileno(display), STD_OUT) == STD_OUT);
+    char *args[] = {"enmode", argc == 2 ? "on" : NULL, NULL};
+    trace[0] = '\0';
+    tty = 1;
+    assert(!se_mode_on());
+    assert(se_enmode(argc, args) == 0);
+    tty = 0;
+    assert(!se_mode_on() && !safe && !in_worker && !copy_threads);
+    assert(options == TTY_OPTIONS && fflush(stdout) == 0);
+    assert(dup2(saved_in, STD_IN) == STD_IN && dup2(saved_out, STD_OUT) == STD_OUT);
+    close(saved_in);
+    close(saved_out);
+    rewind(display);
+    char output[8192];
+    size_t bytes = fread(output, 1, sizeof(output) - 1, display);
+    output[bytes] = '\0';
+    if (strcmp(trace, calls) || !strstr(output, "[ENH tester@") ||
+        (expected && !strstr(output, expected))) {
+        fprintf(stderr, "enmode interactive: calls=%s, expected=%s, output=%s\n",
+                trace, calls, output);
+        abort();
+    }
+    fclose(display);
+    fclose(keys);
+    cases++;
+}
+
+static void interactive(const char *input, const char *calls, const char *expected)
+{
+    session(1, input, calls, expected);
 }
 
 static void boundaries(void)
@@ -369,17 +503,25 @@ static void boundaries(void)
     }
     check(line, 0, calls, NULL);
 
+    /* A status longer than "$?" must not silently truncate a command. */
+    memset(line, 'a', sizeof(line));
+    strcpy(line + LW_CFG_SHELL_MAX_COMMANDLEN - 3, "$?");
+    check_with_status(line, 130, 2, "", "line too long");
+
     memset(line, 'a', LW_CFG_SHELL_MAX_VARNAMELEN);
-    strcpy(line + LW_CFG_SHELL_MAX_VARNAMELEN, "=v");
+    strcpy(line + LW_CFG_SHELL_MAX_VARNAMELEN, "=v;");
     check(line, 2, "", "assignment name");
     strcpy(line + LW_CFG_SHELL_MAX_VARNAMELEN - 1, "=v");
-    check(line, 0, line, NULL);
+    char expression[sizeof(line) + 1];
+    snprintf(expression, sizeof(expression), "%s;", line);
+    check(expression, 0, line, NULL);
     strcpy(line, "x");
     for (int i = 1; i < LW_CFG_SHELL_MAX_PARAMNUM; i++) {
         strcat(line, " x");
     }
-    check(line, 0, line, NULL);
-    strcat(line, " x");
+    snprintf(expression, sizeof(expression), "%s;", line);
+    check(expression, 0, line, NULL);
+    strcat(line, " x;");
     check(line, 2, "", "too many arguments");
 }
 
@@ -408,9 +550,9 @@ static void source_tests(void)
     variable = NULL;
     check("cat $SOURCE | grep ok", 1, "", "invalid path");
     check("A=1; cat ${BAD-NAME} | grep ok", 2, "", "invalid path");
-    check("A=1 || ls ${SOURCE", 2, "", "invalid path");
-    check("A=1 && ls ${}", 2, "", "invalid path");
-    check("A=1; cat ''", 2, "", "invalid path");
+    check("A=1 || ls ${SOURCE | grep ok", 2, "", "invalid path");
+    check("A=1 && ls ${} | grep ok", 2, "", "invalid path");
+    check("A=1; cat '' | grep ok", 2, "", "invalid path");
     check("x || cat $UNDEFINED | grep ok", 0, "x", NULL);
     assert(mkfifo("fifo", 0600) == 0);
     source_opens = 0;
@@ -449,18 +591,111 @@ static void source_tests(void)
     free(cwd);
 }
 
+static void native_tests(void)
+{
+    /* Simple commands retain their original spelling and TinyShell semantics.
+     * Only a pipeline should use the line-oriented cat and ls sources. */
+    static const char *commands[] = {
+        "", "  ", "  uname  -a   ", "ls /boot", "ls -l /apps", "cat", "cat a b",
+        "vi /tmp/test", "ifconfig", "ps", "grep -n word a", "cd -", "rm -rv a b",
+        "echo 'x; y | z && a || b'", "echo \"x; y | z && a || b\"", "echo x\\;y",
+        "  # comment; skipped | grep ignored", "echo x\\|y", "echo ok \\&& hi",
+        "echo value > /tmp/result", "sleep 1 &", "sleep 1 ^", "sleep 1 >/tmp/log", "exit",
+        "ll /boot", "uname extra"
+    };
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        check(commands[i], 0, commands[i], NULL);
+    }
+    check("ls /boot; cat a b", 0, "ls /boot/cat a b", NULL);
+    check("ll /boot; uname -a", 0, "ll /boot/uname -a", NULL);
+    check("ok; ll /boot | grep x", 2, "", "unsupported pipeline command");
+    check("uname extra | grep -q operand && ok", 2, "", "unsupported pipeline command");
+    check("echo source | ll", 2, "", "unsupported pipeline command");
+    check("echo source | uname", 2, "", "unsupported pipeline command");
+    expect_sleep_worker = 1;
+    check("sleep 1; ok", 0, "sleep 1/ok", NULL);
+    check("sleep 6 || skipped; skipped", 130, "sleep 6", NULL);
+    expect_sleep_worker = 0;
+    check("ok; # ignored; skipped", 0, "ok", NULL);
+    check("ok && # ignored; skipped", 2, "", "missing command");
+}
+
+static void rejected_activation(void)
+{
+    char *args[] = {"enmode", "on", NULL};
+    FILE *saved = stderr;
+    char *diagnostic = NULL;
+    size_t size;
+    stderr = open_memstream(&diagnostic, &size);
+    assert(stderr);
+    assert(se_enmode(2, args) == 1 && !se_mode_on());
+    assert(fclose(stderr) == 0);
+    stderr = saved;
+    assert(strstr(diagnostic, "interactive terminal") && !mode_note);
+    free(diagnostic);
+    cases++;
+}
+
+static void interactive_tests(void)
+{
+    rejected_activation();  /* Main shell without a terminal. */
+    tty = 1;
+    background = 1;
+    rejected_activation();  /* A non-shell thread sharing the shell's terminal. */
+    background = 0;
+    tty = 0;
+
+    session(2, "ech\tsource|gr\tok\nenmode off\nskipped\n", "echo source/grep ok/enmode off", NULL);
+    interactive("enmode off; echo ignored\n", "enmode off", NULL);
+    interactive("change-tty\nok\n\004", "change-tty/ok", NULL);
+    interactive("echo fi\\\nrst; echo se\\\ncond\n\004", "echo first/echo second", NULL);
+    interactive("echo skipped\003ech\thi\033[1;5D\n\004", "echo hi", "^C");
+    interactive("echo skipped\003echo $?\n\004", "echo 130", NULL);
+    interactive("fail && exit; ok\nfail; echo $?\n\004", "fail/ok/fail/echo 3", NULL);
+    interactive("echo source|grep no\necho $?\n\004", "echo source/grep no/echo 1", NULL);
+    /* TinyShell suppresses expansion in double quotes. A backslash
+     * alone does not protect the dollar during its variable pass. */
+    interactive("fail\necho ${?} $? \"$? ${?}\" \\$?\n\004", "fail/echo 3 3 \"$? ${?}\" \\3", NULL);
+    interactive("fail && skipped; echo $? | grep ${?} && echo $?\n\004",
+                "fail/echo 3/grep 3/echo 0", NULL);
+    interactive("ech x\033[D\033[D\t\n\033[A\n\004", "echo x/echo x", NULL);
+    interactive("enmode status\nenmode on\nenmode\nskipped\n",
+                "enmode status/enmode on/enmode", "enhanced mode: ON");
+    interactive("echo partial", "", NULL);
+    interactive("echo unfinished; " __TTINY_SHELL_FORCE_ABORT "\n", "", NULL);
+    interactive("echo unfinished; next\033[D" __TTINY_SHELL_FORCE_ABORT "\n", "", NULL);
+    interactive("echo unfinished; \033" __TTINY_SHELL_FORCE_ABORT "\n", "", NULL);
+    assert(hangups == 3);
+    interactive("a\nb\nc\n\033[A\033[A\n", "a/b/c/b", NULL);
+    interactive("a\nb\ndraft\033[A\033[A\033[B\033[B\n", "a/b/draft", NULL);
+    interactive("a\nb\nc\nd\ne\nf\ng\nh\ni\n\033[A\033[A\033[A\033[A\033[A\033[A\033[A\033[A\033[A\n",
+                "a/b/c/d/e/f/g/h/i/b", NULL);
+    interactive("\033[A\n\004", "", NULL);  /* New session has no history. */
+    char overlong[LW_CFG_SHELL_MAX_COMMANDLEN + 64];
+    memset(overlong, 'x', sizeof(overlong));
+    char *suffix = overlong + LW_CFG_SHELL_MAX_COMMANDLEN;
+    strcpy(suffix, "\necho $?\n");
+    interactive(overlong, "echo 2", "line too long");
+    strcpy(suffix, "\\\nskipped\\\nstill skipped\necho $?\n");
+    interactive(overlong, "echo 2", "line too long");
+    strcpy(suffix, __TTINY_SHELL_FORCE_ABORT "\n");
+    interactive(overlong, "", NULL);
+    assert(hangups == 4);
+}
+
 int main(void)
 {
     static const char *invalid[] = {
-        "", " ", ";", "x;;y", "a; |b", "x&&", "x||", "x | ", "x&y", "echo hi^",
-        "echo x\\&", "echo \\", "x; echo '", "x; echo \"", "x\nz", "x; ensh echo",
+        ";", "x;;y", "a; |b", "x&&", "x||", "x | ", "x; x&y", "x; echo hi^",
+        "x; echo x\\&", "x; echo \\", "x; echo '", "x; echo \"", "x\nz",
         "x; A=1 B=2", "x; A=1\tB=2", "x; A=1\\ B=2", "x; A=\"1 2\" cmd",
         "x; =42", "x; bad-key=42", "x; echo hi|cat", "x; cat a b|grep ok",
         "x; echo hi | bad; x", "x || bad|grep ok", "x; A=1|grep ok"
     };
-    check(NULL, 2, "", "one quoted");
+    native_tests();
+    interactive_tests();
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
-        check(invalid[i], 2, "", "ensh:");
+        check(invalid[i], 2, "", "enmode:");
     }
     check("LIC_SERVER_IP=10.13.104.221; LIC_SERVER_PORT=18000", 0,
           "LIC_SERVER_IP=10.13.104.221/LIC_SERVER_PORT=18000", NULL);
@@ -497,8 +732,7 @@ int main(void)
     pending_at = 3;
     trace[0] = 0;
     if (!setjmp(restart)) {
-        char *args[] = {"ensh", "echo source|grep ok; done", NULL};
-        se_ensh(2, args);
+        se_mode_execute("echo source|grep ok; done", 0);
         abort();
     }
     assert(restart_pending && !safe && !strcmp(trace, "echo source/grep ok"));
@@ -513,6 +747,6 @@ int main(void)
     check("echo source|grep ok", 0, "echo source/grep ok", NULL);
     check("x;y", 0, "x/y", NULL);
     boundaries();
-    printf("ensh: %u cases passed\n", cases);
+    printf("enmode: %u cases passed\n", cases);
     return 0;
 }

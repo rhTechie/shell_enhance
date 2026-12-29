@@ -1,4 +1,4 @@
-#include "ensh.h"
+#include "enmode.h"
 
 /* Native commands may ignore writes to fd 1, and TinyShell clears
  * ferror(stdout) before returning. Route both fd and stdio through a blocking

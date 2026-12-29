@@ -28,7 +28,7 @@ static const struct {
       "Remove files and directories.\n\n" SE_ENRM_ALLOW_TOP_HELP },
     { "enhelp", se_enhelp, "", "show shell_enhance command help\n" },
     { "enmode", se_enmode, " [on | off | status]",
-      "enter/leave enhanced mode; cd/rm become enhanced in mode\n" },
+      "Toggle enhanced input with Tab, pipes, ;, &&, || and enhanced cd/rm. See enhelp.\n" },
     { "cd", se_cd_wrapper, " path",
       "change directory; in enhanced mode '-' returns to previous directory\n" },
     { "rm", se_rm_wrapper, " [-f] file name",
@@ -38,8 +38,6 @@ static const struct {
       "Find filesystem entries by name, type or depth. See find --help.\n" },
     { "grep", se_grep_shell, " [options] pattern [file ...]",
       "Filter lines from files or standard input. See grep --help.\n" },
-    { "ensh", se_ensh, " 'command [| command] [; command | && command | || command]'",
-      "Run assignments, pipelines and command lists. See ensh --help.\n" },
 };
 
 #define SE_COMMAND_COUNT  ((INT)(sizeof(se_commands) / sizeof(se_commands[0])))

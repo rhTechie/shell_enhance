@@ -26,10 +26,12 @@ src/features/enmode/enmode.c \
 src/features/find/find.c \
 src/command_worker.c \
 src/features/grep/grep.c \
-src/features/ensh/ensh_capture.c \
-src/features/ensh/ensh_source.c \
-src/features/ensh/ensh_parse.c \
-src/features/ensh/ensh.c
+src/features/enmode/capture.c \
+src/features/enmode/source.c \
+src/features/enmode/parse.c \
+src/features/enmode/complete.c \
+src/features/enmode/readline.c \
+src/features/enmode/execute.c
 
 #*********************************************************************************************************
 # Header file search path

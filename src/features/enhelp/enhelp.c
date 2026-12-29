@@ -38,10 +38,13 @@ INT se_enhelp(INT argc, PCHAR argv[])
     puts("      find filesystem entries (find --help)");
     puts("  grep [options] pattern [file ...]");
     puts("      filter lines from files or standard input (grep --help)");
-    puts("  ensh 'command [| command] [; command | && command | || command]'");
-    puts("      run assignments and commands with |, ;, && and || (ensh --help)");
-    puts("      example: ensh 'A=1; B=2'");
     puts("");
+    puts("In enmode, type commands directly. Tab completes commands and paths.");
+    puts("  A=1; B=2");
+    puts("  find /apps/ -type f | grep -q .ko && echo found || echo missing");
+    puts("Pipes use /tmp for finite output. Supported commands:");
+    puts("  cat FILE, dmesg, echo, find, grep, ls, lsmod, ps, pwd");
+    puts("Type enmode off or press Ctrl-D to return to TinyShell.");
     puts("In enhanced mode, the built-in 'cd' and 'rm' commands use the encd and");
     puts("enrm semantics described above.");
 

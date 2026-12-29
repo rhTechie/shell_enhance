@@ -2,24 +2,26 @@
 
 `shell_enhance.ko` 是一个 SylixOS 内核模块，为 TinyShell 补充常用的 Linux 风格命令。
 
-- **加载模块后**，可直接使用 `find`、`grep`、`ensh`、`encd`、`enrm`、`enhelp` 和 `enmode`。此时 `cd` 和 `rm` 保持原有用法。
-- **执行 `enmode on` 后**，当前会话的 `cd` 和 `rm` 分别采用 `encd` 和 `enrm` 的行为，提示符通常会显示 `ENH`。新会话默认关闭增强模式。
+加载模块后可直接使用 `find`、`grep`、`encd`、`enrm`、`enhelp` 和 `enmode`。在终端执行一次 **`enmode`** 即可启用 Tab 补全、历史记录、管道、条件执行和增强版 `cd`、`rm`。看到 `[ENH ...]` 提示符后直接输入命令，例如 `dmesg | grep -i error`。
 
-| 你想做的事 | 原来的操作 | 加载模块后 |
-| --- | --- | --- |
-| 一次设置两个变量 | 分两行输入 | `ensh 'A=1; B=2'` |
-| 找出路径中含有 `shell` 的模块文件 | 逐层列目录、查看文件名 | `ensh 'find /apps/ -type f -name "*.ko" \| grep shell'` |
-| 回到刚才的目录 | 重新输入路径 | 直接用 `encd -`，开启增强模式后也可用 `cd -` |
+```text
+[root@sylixos:/apps]# enmode
+shell_enhance: enhanced mode ON
+...
+[ENH root@sylixos:/apps]# find /apps/ -type f -name "*.ko" | grep shell
+/apps/shell_enhance.ko
+[ENH root@sylixos:/apps]# A=1; B=2
+[ENH root@sylixos:/apps]# enmode off
+shell_enhance: enhanced mode OFF
+...
+[root@sylixos:/apps]#
+```
+
+**管道中的每一段都必须使用[管道支持的命令](#管道支持的命令)。** 单独执行原生命令不受这份列表限制。
 
 ## 安装与启用
 
-下面以已验证的 SylixOS 3.9.0、RK3568J、`ARM64_GENERIC` 为例。
-
-> 仅在 SylixOS Base 3.9.0 上验证；
->
-> 模块加载后会一直运行，不支持module_exit；
->
-> 更新时需重启板卡，再用 insmod 加载新版模块
+下面以 SylixOS 3.9.0、RK3568J、`ARM64_GENERIC` 为例:
 
 ### 1. 在 Linux 开发机上编译
 
@@ -70,59 +72,107 @@ insmod /apps/shell_enhance.ko
 
 ### 3. 确认安装成功
 
+在新开的板卡终端里逐行执行，等提示符返回后再输入下一行。
+
 ```text
 enhelp
 enmode status
-ensh 'echo ready | grep -n ready'
-```
-
-`enhelp` 应列出新增命令。新会话显示 `enhanced mode: OFF` 是正常的，最后一行应输出 `1:ready`，表示管道和筛选都可用。
-
-如果提示 `command not found`，先用 `lsmod` 确认模块已加载，再用 `help -s 命令名` 检查该命令是否注册成功，并查看加载时有无 `cannot register` 提示。
-
-### 4. 用 enmode 切换增强模式（可选）
-
-下面的例子先开启增强模式，进入 `/apps/` 后用 `cd -` 返回原目录，最后恢复内置命令的行为。
-
-```text
 enmode on
-enmode status
-cd /apps/
-cd -
+echo ready | grep -n ready
+echo ready | grep -q missing
+echo $?
 enmode off
 ```
 
-开启后，提示符通常会变成 `[ENH root@sylixos:/root]#`。如果终端无法显示标记，以 `enmode status` 为准。直接执行 `enmode` 会切换当前状态，脚本中建议明确写 `on` 或 `off`。关闭模式后，所有新增命令仍然可用。
+`enhelp` 应列出新增命令。新会话默认显示 `enhanced mode: OFF`。进入增强模式后，第一条管道输出 `1:ready`，第二条没有输出，紧接着的 `echo $?` 应显示 `1`。关闭增强模式后，提示符中的 `ENH` 消失。
+
+如果提示 `command not found`，先用 `lsmod` 确认模块已加载，再用 `help -s 命令名` 检查该命令是否注册成功，并查看加载时有无 `cannot register` 提示。
 
 ## 命令速查
 
 | 命令 | 作用 | 常用示例 |
 | --- | --- | --- |
-| `ensh` | 在一行中执行多条命令，支持条件和管道 | `ensh 'pwd; ls'` |
+| `enmode` | 查看或切换当前会话的增强模式 | `enmode status` |
 | `find` | 按文件名、类型或深度查找路径 | `find /apps/ -type f -name "*.ko"` |
 | `grep` | 筛选包含指定文字的行 | `grep -in error /tmp/app.log` |
 | `encd` | 切换目录、返回上次目录或主目录 | `encd -` |
-| `enrm` | 删除多个文件或递归删除目录 | `ensh 'mkdir /tmp/se_demo && enrm -rv /tmp/se_demo'` |
+| `enrm` | 删除多个文件或递归删除目录 | `enrm -v /tmp/se_demo/a` |
 | `enhelp` | 列出模块命令和用法 | `enhelp` |
-| `enmode` | 查看或切换当前会话的增强模式 | `enmode status` |
 
-### ensh — 一行执行多条命令
+### enmode — 增强当前终端
 
-将整条表达式放在一对引号里，把分号和管道符都写在引号内。下面是配置许可服务器的例子，执行前请换成自己的地址和端口。赋值会更新 TinyShell 的**全局变量**，其他会话也能读取。
+在 TinyShell 提示符下直接输入 `enmode` 或 `enmode on`。开启后，`cd` 和 `rm` 分别采用 `encd` 和 `enrm` 的行为，提示符会随工作目录更新。其他终端的模式保持不变。
+
+- `enmode status` 查看当前状态。重复输入 `enmode on` 会保持开启，不会再启动一层交互输入。
+- 输入 `enmode off`、再次输入 `enmode` 或在编辑时按 Ctrl-D 可返回原生 TinyShell，保留当前工作目录。**`exit` 会关闭整个终端会话。**
+- 非终端和后台线程无法开启增强模式。请勿在 `shfile` 脚本中调用 `enmode` 或 `enmode on`。它们可能与终端共用前台线程，导致脚本等待用户退出交互。关闭增强模式后仍可使用 `find`、`grep`、`encd`、`enrm` 等命令。
+
+#### 管道支持的命令
+
+- **单独执行**时，可直接输入板上已有的 TinyShell 命令，例如 `ifconfig`、`ll /apps/`、`uname -a`。
+- **用 `;`、`&&` 或 `||` 连接**时，各条命令按顺序或条件执行。这三个运算符本身不限制命令范围，也不传递输出。
+- **用 `|` 传递输出**时，首段、中间段和末段都必须受支持。例如 `A | B | C && D` 中，`A`、`B`、`C` 都要在列表中，`D` 不受管道列表限制。
+
+当前管道只支持以下 9 个命令。在板上输入 `enhelp` 也能查看列表。
+
+| 命令 | 在管道中的用法 |
+| --- | --- |
+| `dmesg`、`lsmod`、`ps`、`pwd`、`echo`、`find` | 通常放在开头，输出要处理的内容 |
+| `cat FILE` | 必须指定一个文件，不读取上一段的输出 |
+| `ls [PATH]` | 可省略路径，最多指定一个路径，每行输出一个名称 |
+| `grep` | 筛选上一段的输出时省略文件名或用 `-`，可连续使用多次 |
+
+下面几组示例展示了管道和条件执行的区别。
+
+| 输入示例 | 执行结果 |
+| --- | --- |
+| `ifconfig && uname -a` | `ifconfig` 成功后执行 `uname -a`，两者都不参与管道 |
+| `dmesg \| grep -i error` | 筛选包含 `error` 的内核日志，忽略大小写 |
+| `dmesg \| grep -i error \| grep -i usb` | 逐次筛选，保留同时含有 `error` 和 `usb` 的行，忽略大小写 |
+| `lsmod \| grep -q shell_enhance && uname -a` | 找到模块后执行 `uname -a`，它在管道之外 |
+| `ifconfig \| grep inet` | 拒绝执行，首段 `ifconfig` 不支持管道 |
+| `ls /apps/ \| sort \| grep .ko` | 拒绝执行，中间段 `sort` 不支持管道 |
+| `dmesg \| grep -i error \| head -10` | 拒绝执行，末段 `head` 不支持管道 |
+
+**组合命令会在执行前检查整行。** 只要有一个管道命令不受支持，即使它在可能跳过的分支中，整行都不会执行，退出码为 `2`。例如下面的 `echo ready` 也不会运行。
 
 ```text
-ensh 'LIC_SERVER_IP=10.13.104.221; LIC_SERVER_PORT=18000'
-echo $LIC_SERVER_IP
-echo $LIC_SERVER_PORT
+[ENH root@sylixos:/apps]# echo ready; ll /apps/ | grep .ko
+enmode: unsupported pipeline command at stage 2: ll
+[ENH root@sylixos:/apps]# echo $?
+2
 ```
 
-下面四行分别演示赋值后立即读取、设置带空格的值、筛选系统日志、根据查找结果执行不同命令。
+报错中的 `stage 2` 从整行第一条命令开始计数，指这里的 `ll`。若只需筛选文件名，可改用 `ls /apps/ | grep .ko`。若要看权限、大小等详细信息，可单独执行 `ll /apps/`。
+
+管道只把上一段的标准输出传给下一段，标准错误仍显示在终端。每段结束后才启动下一段，中间结果暂存在 `/tmp`，适合输出量有限且会自行结束的命令。更多细节见[管道、输入和中断](#管道输入和中断)。
+
+#### 输入与补全
+
+**Tab 只提供输入提示。** 当前 Base 未公开命令枚举接口，增强模式使用预设的常用命令表。没有补全提示时，仍可手动输入完整的原生命令单独执行。反过来，能补出 `uname` 也不代表可以执行 `uname -a | grep ARM`。
+
+在行首或 `;`、`&&`、`||` 后可以补全常用命令。在 `|` 后补全命令名时，只提示[管道支持的命令](#管道支持的命令)。下面的 `<Tab>` 表示按一次 Tab 键。
 
 ```text
-ensh "SE_DEMO=123; echo $SE_DEMO"
-ensh 'SE_LABEL="lab 1; rack 2"; echo ready'
-ensh 'dmesg | grep -i error'
-ensh 'find /apps/ -type f -name "shell_enhance.ko" | grep -q .ko && echo found || echo missing'
+fin<Tab>/ap<Tab> -maxdepth 1 | gre<Tab>shell_enhance
+```
+
+在测试板上，这一行补全为 `find /apps/ -maxdepth 1 | grep shell_enhance`，回车后可看到 `/apps/shell_enhance.ko`。
+
+- 在词尾按 Tab 补全常用命令和文件路径。命令唯一匹配时自动补空格，目录补 `/`。多个匹配会列出候选并补到最长公共前缀，没有匹配时保留输入。
+- 路径含空格时，从路径开头使用双引号，例如 `cat "/tmp/two<Tab>`。TinyShell 会压缩单引号内的连续空格，因此只在双引号内补全含空格的路径。混用引号造成歧义时不补全。
+- 当前目录下以 `-` 开头的文件名请加 `./` 前缀，例如 `cat ./-r<Tab>`，避免被当作选项。
+- 支持以 `../`、`../../` 开头的路径。补全目录内的名称时，若回退会跨过符号链接、链接目标中含有 `..`，或在目录名后使用 `..`（如 `cat docs/../re<Tab>`），Tab 会保留原输入。链接名本身仍可能补出并带上 `/`。
+- 补全不展开变量。当前命令从开头到光标之间出现 `$` 时暂停补全，避免变量值改变引号和空格的解析。补全会过滤含 TinyShell 保留字节 `0xfe`、`0xff` 或其他特殊字符的文件名。
+- 左右键移动光标，上下键浏览本次增强会话最近 8 条命令，返回最新位置可恢复未提交的草稿。Ctrl-U 清空输入，Ctrl-C 取消当前行。每行最多 511 字节，超长输入整行丢弃。
+
+#### 一行执行多条命令
+
+```text
+SE_DEMO=123; echo $SE_DEMO
+SE_LABEL="lab 1; rack 2"; echo ready
+dmesg | grep -i error
+find /apps/ -type f -name "shell_enhance.ko" | grep -q .ko && echo found || echo missing
 ```
 
 | 运算符 | 什么时候执行右侧 |
@@ -134,15 +184,15 @@ ensh 'find /apps/ -type f -name "shell_enhance.ko" | grep -q .ko && echo found |
 
 先组合管道，再从左到右判断同级的 `&&` 和 `||`。分号用于分隔命令组，也可以放在末尾。
 
-**查看执行结果**时，在下一行输入 `echo $?`。`ensh` 通常返回最后实际执行的命令的退出码。例如，上例输出 `missing` 后，退出码来自 `echo missing`。如果要直接判断 `grep` 是否命中，去掉 `&& echo found || echo missing` 再查看退出码。
+`echo $?` 显示上一个实际执行的命令或管道的退出码。跳过的分支不改写退出码。例如，上例输出 `missing` 后，退出码来自 `echo missing`。要查看 `grep` 的退出码，去掉 `&& echo found || echo missing` 再执行。
 
 | 退出码 | 含义 |
 | --- | --- |
 | `0` | 命令成功 |
 | `1` | 命令执行失败、管道转存失败或 `grep` 没有匹配行 |
-| `2` | 表达式语法错误，或子命令返回 2 |
+| `2` | 表达式语法错误、管道命令不受支持，或子命令返回 2 |
 | `127` | 找不到命令 |
-| `130` | 执行中断，停止整条表达式，包括 `\|\|` 和 `;` 后的命令 |
+| `130` | 编辑时取消输入，或命令中断并停止整条表达式，包括 `\|\|` 和 `;` 后的命令 |
 
 ### find — 按条件查找文件
 
@@ -155,18 +205,18 @@ find /apps/ -name "[sS]*.ko" -print
 
 省略起点时从当前目录 `.` 开始。起点深度为 0，`-maxdepth 1` 只检查起点和直接子项。`-type f` 选普通文件，`-type d` 选目录，`-type l` 选符号链接。`-name` 只匹配文件名，支持 `*`、`?` 和 `[...]`。`-print` 是默认动作。
 
-查找完成返回 0，即使没有结果也一样。路径或读写错误返回 1，用法错误返回 2。如果需要判断是否找到文件，可以像上面的 `ensh` 示例一样用 `grep -q` 检查输出。
+查找完成返回 0，即使没有结果也一样。路径或读写错误返回 1，用法错误返回 2。如果需要判断是否找到文件，可在增强模式下用 `grep -q` 检查输出。
 
 ### grep — 筛选文本行
 
-第一行需要已有日志文件，请把路径替换为板上的实际文件。后四行直接使用命令输出。
+第一行需要已有日志文件，请把路径替换为板上的实际文件。后四行需要先开启增强模式。
 
 ```text
 grep -in error /tmp/app.log
-ensh 'echo Build_OK | grep -in build'
-ensh 'ls /apps/ | grep -c .ko'
-ensh 'ls /apps/ | grep -v -e .ko -e .so'
-ensh 'ls /apps/ | grep -q shell_enhance.ko && echo found'
+echo Build_OK | grep -in build
+ls /apps/ | grep -c .ko
+ls /apps/ | grep -v -e .ko -e .so
+ls /apps/ | grep -q shell_enhance.ko && echo found
 ```
 
 `-i` 忽略大小写，`-n` 显示行号，`-c` 统计选中的行数，`-v` 反选。多个 `-e` 表示匹配任意一个模式。`-q` 静默判断是否命中，适合配合 `&&` 和 `||`。
@@ -186,45 +236,44 @@ encd
 
 ### enrm — 删除文件和目录
 
-**删除操作无法撤销。** 以下每行都先尝试创建练习目录，只有创建成功才继续。若目录已存在，整行会停在 `mkdir`，请换一个未使用的目录名。
+**删除操作无法撤销。** 以下示例需要先开启增强模式。每行都先尝试创建练习目录，只有创建成功才继续。若目录已存在，整行会停在 `mkdir`，请换一个未使用的目录名。
 
 ```text
-ensh 'mkdir /tmp/se_demo && touch /tmp/se_demo/a && enrm -v /tmp/se_demo/a && enrm -r /tmp/se_demo'
-ensh 'mkdir /tmp/se_demo && enrm -f /tmp/se_demo/missing && enrm -r /tmp/se_demo'
-ensh 'mkdir /tmp/se_demo && touch /tmp/se_demo/a && enrm -rv /tmp/se_demo'
+mkdir /tmp/se_demo && touch /tmp/se_demo/a && enrm -v /tmp/se_demo/a && enrm -r /tmp/se_demo
+mkdir /tmp/se_demo && enrm -f /tmp/se_demo/missing && enrm -r /tmp/se_demo
+mkdir /tmp/se_demo && touch /tmp/se_demo/a && enrm -rv /tmp/se_demo
 ```
 
 `-v` 打印已删除的路径，`-r` 递归删除目录，`-f` 忽略不存在的路径并跳过普通文件的占用检查，其他错误仍会报告。可以一次指定多个路径。文件名以 `-` 开头时，用 `--` 结束选项解析。
 
 ### enhelp — 在板上查看帮助
 
-`enhelp` 列出所有模块命令。TinyShell 的 `help -s` 可以查询单条命令。要查看完整选项，可在 `encd`、`enrm`、`find`、`grep` 或 `ensh` 后加 `--help`。
+`enhelp` 列出所有模块命令。TinyShell 的 `help -s` 可以查询单条命令。要查看完整选项，可在 `encd`、`enrm`、`find` 或 `grep` 后加 `--help`。
 
 ```text
 enhelp
 help -s enmode
 find --help
 grep --help
-ensh --help
 ```
 
 ## SylixOS 注意事项
 
-### 引号、变量和整行预检
+### 原生命令与组合表达式
 
-- **只执行可信的表达式。** 在 TinyShell 3.9.0 上，整条输入最多 511 字节，包含 `ensh`、空格和外层引号。外层 Shell 会处理 `<` 和 `>`，即使放在引号内也应避免使用。
-- 每段只写一个赋值。用 `ensh 'A=1; B=2'` 分隔赋值，`A=1 B=2` 和 `A=1 cmd` 会被拒绝。不支持单独的 `&`、段尾 `^`、嵌套 `ensh` 或多行表达式。
-- 同一行先赋值再读取时，用外层双引号，如 `ensh "A=123; echo $A"`。外层单引号中的 `$A` 可能在进入 `ensh` 前就被展开。读到旧值或空值时，先检查引号。
-- `ensh` 会在执行前检查整行，包括可能被跳过的分支。预检失败时整行都不执行。运行中出错不会撤销已完成的命令。
+- 普通命令整行交给 TinyShell 执行，`ls` 和 `cat` 保留系统行为，重定向和后台执行按原生语法处理，例如 `echo demo >/tmp/demo.txt`，重定向符紧贴文件名。只有引号外且未经转义的 `|`、`;`、`&&` 和 `||` 才会触发组合表达式解析。
+- 组合表达式通过整行检查后，运行中出错不会撤销已完成的命令。执行 `enmode off` 会结束本行及本次增强交互。
+- 在组合表达式中，每段只写一个赋值，用 `A=1; B=2` 分隔。赋值更新 TinyShell 的全局变量，其他会话也能读取。带空格的值用引号包住。TinyShell 双引号会抑制变量展开，读取变量可直接用 `echo $A`。
+- 行尾反斜杠可续行，合并后仍限 511 字节。组合表达式不支持单独的 `&` 或段尾 `^`。TinyShell 可能将引号内的 `<` 和 `>` 解释为重定向符，避免在管道里混用重定向。
 
 ### 管道、输入和中断
 
-- **可用命令**仅限 `cat FILE`、`dmesg`、`echo`、`find`、`grep`、`ls [PATH]`、`ps`、`pwd`。此限制只适用于管道。管道只传递标准输出，错误信息留在终端。
-- **管道逐段执行**，中间结果先写入 `/tmp` 临时文件，再交给下一段，适合有限输出。如果输出不完整或提示 `pipeline transfer failed`，先检查 `/tmp` 是否可写、空间是否足够。
-- **管道退出码**通常取最后一段的结果，可能覆盖上游命令的失败。`ensh` 内的 `cat`、`ls` 打开或读取输入失败，以及临时文件转存失败，都会停止当前管道并返回 1。
-- `ensh` 内的 `cat` 只接受一个文件，不读标准输入或命名管道（FIFO），缺少末尾换行时会补上。`ls` 每行输出一个名称，省略 `.` 和 `..`。普通文件路径末尾请勿加 `/`，否则可能显示空行。两者的路径都支持 `$NAME` 和 `${NAME}`。
+- [管道命令列表](#管道支持的命令)只限制参与 `|` 的命令。原生 `ll` 中断后可能遗留目录资源，外部 `uname` 的错误输出可能混入管道，因此两者不参与管道。
+- 如果管道输出不完整或提示 `pipeline transfer failed`，请检查 `/tmp` 是否可写、空间是否足够。
+- **管道退出码**通常取最后一段的结果，可能覆盖上游命令的失败。管道中的 `cat`、`ls` 打开或读取输入失败，以及临时文件转存失败，都会停止当前管道并返回 1。
+- 管道中的 `cat` 只接受一个文件，不读标准输入或命名管道（FIFO），缺少末尾换行时会补上。`ls` 每行输出一个名称，省略 `.` 和 `..`。普通文件路径末尾请勿加 `/`，否则可能显示空行。两者的路径都支持 `$NAME` 和 `${NAME}`。
 - `grep` 使用固定字符串匹配（`-F`），不支持正则表达式。`grep .ko` 匹配包含字面文字 `.ko` 的行，查找以 `.ko` 结尾的文件请用 `find -name "*.ko"`。省略文件或写 `-` 时从标准输入读取。FIFO 路径作为文件参数会返回 2，请通过标准输入传入数据。
-- 用 Ctrl-C 中断正在执行的 `find`、`grep` 或管道工作线程时，命令返回 130。若恰好在线程启动前按下，TinyShell 可能延迟处理中断。命令仍在等待读取输入时，可再按一次 Ctrl-C。
+- 编辑时按 Ctrl-C 取消当前行。中断 `find`、`grep`、前台 `sleep` 或管道工作线程时，命令返回 130 并回到增强提示符。若恰好在线程启动前按下，TinyShell 可能延迟处理中断。其他同步原生命令收到 Ctrl-C 时可能触发 TinyShell 重启，此时需重新输入 `enmode`。
 
 ### 为什么 `find /apps` 查不到文件
 

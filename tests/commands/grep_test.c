@@ -213,7 +213,7 @@ int API_ThreadStartEx(int worker, int join, void **result)
     return ERROR_NONE;
 }
 
-/* Use separate streams to model TinyShell/ensh replacing the FILE slots. */
+/* Use separate streams to model TinyShell/enmode replacing the FILE slots. */
 static void check(int line, char *argv[], const char *data, size_t size,
                   int status, const char *expected, size_t expected_size,
                   const char *diagnostic, FILE *sink)
@@ -427,9 +427,9 @@ static void descriptor_tests(void)
     assert(se_grep_shell(3, (char *[]){"grep", "hit", name}) == 1);
     assert(!worker_killed && !safe && !cleanup && !owned_file);
     cases++;
-    /* An ensh stage reuses the joined worker and remains interruptible. */
+    /* An enmode stage reuses the joined worker and remains interruptible. */
     action = STOP_AT_OPEN;
-    assert(se_run_worker("ensh", pipeline_grep, name) == 130);
+    assert(se_run_worker("enmode", pipeline_grep, name) == 130);
     assert(worker_killed && !safe && !cleanup && !owned_file);
     assert(fcntl(opened_fd, F_GETFD) == -1 && errno == EBADF);
     cases++;
