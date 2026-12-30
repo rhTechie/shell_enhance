@@ -5,9 +5,9 @@
  * independent of execution: even asking for candidates never runs a command. */
 static const char *const se_common_commands[] = {
     "cd", "chmod", "clear", "cmp", "cp", "date", "df", "encd", "enhelp",
-    "enmode", "enrm", "env", "exit", "free", "help", "hostname", "ifconfig",
+    "enmode", "enrm", "ensh", "env", "exit", "free", "help", "hostname", "ifconfig",
     "insmod", "kill", "ll", "ln", "mkdir", "mount", "mv", "netstat",
-    "ping", "rm", "rmdir", "rmmod", "route", "sleep", "sync", "top", "touch",
+    "ping", "rm", "rmdir", "rmmod", "route", "sh", "sleep", "sync", "top", "touch",
     "umount", "uname", "vars", "vi", "which", "who", NULL
 };
 

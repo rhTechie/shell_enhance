@@ -2,7 +2,7 @@
 
 `shell_enhance.ko` 是一个 SylixOS 内核模块，为 TinyShell 补充常用的 Linux 风格命令。
 
-加载模块后可直接使用 `find`、`grep`、`encd`、`enrm`、`enhelp` 和 `enmode`。在终端执行一次 **`enmode`** 即可启用 Tab 补全、历史记录、管道、条件执行和增强版 `cd`、`rm`。看到 `[ENH ...]` 提示符后直接输入命令，例如 `dmesg | grep -i error`。
+加载模块后可直接用 **`sh 文件.sh [参数 ...]`** 运行带分支、循环和条件判断的脚本，也可使用 `ensh`、`find`、`grep`、`encd`、`enrm` 和 `enhelp`。在终端执行一次 **`enmode`** 即可启用 Tab 补全、历史记录、管道、条件执行和增强版 `cd`、`rm`。看到 `[ENH ...]` 提示符后直接输入命令，例如 `dmesg | grep -i error`。
 
 ```text
 [root@sylixos:/apps]# enmode
@@ -93,11 +93,48 @@ enmode off
 | 命令 | 作用 | 常用示例 |
 | --- | --- | --- |
 | `enmode` | 查看或切换当前会话的增强模式 | `enmode status` |
+| `sh`、`ensh` | 运行 Linux 风格脚本 | `sh /tmp/check.sh /tmp/app.log` |
 | `find` | 按文件名、类型或深度查找路径 | `find /apps/ -type f -name "*.ko"` |
 | `grep` | 筛选包含指定文字的行 | `grep -in error /tmp/app.log` |
 | `encd` | 切换目录、返回上次目录或主目录 | `encd -` |
 | `enrm` | 删除多个文件或递归删除目录 | `enrm -v /tmp/se_demo/a` |
 | `enhelp` | 列出模块命令和用法 | `enhelp` |
+
+### sh 和 ensh — 运行脚本
+
+上传以下内容为 `/tmp/check.sh`，在普通 TinyShell 或增强模式输入 `sh /tmp/check.sh /tmp/app.log`，再输入 `echo $?` 查看结果。可用 `ensh` 指定本模块的解释器。已有的 `shfile`、系统启动脚本和交互输入规则保持原样。脚本首行的 `#!/bin/sh` 按注释处理，需要显式调用解释器。
+
+```sh
+#!/bin/sh
+if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+    echo "need a log file"
+    exit 2
+elif grep -qi error "$1"; then
+    echo "errors in $1"
+    exit 1
+else
+    echo "grep status $?"
+fi
+
+hits=0
+for tag in ready started; do
+    if grep -qi "$tag" "$1"; then
+        hits=$((hits + 1))
+    fi
+done
+echo "matched tags: $hits"
+[ "$hits" -gt 0 ]
+```
+
+- 条件可用普通命令、[受支持的管道](#管道支持的命令)、`test` 或 `[ ... ]`。退出码 0 为真。`!` 取反，`&&`、`||` 同优先级，从左到右短路执行。请在方括号、运算符和操作数之间留空格。
+- 支持嵌套 `if/elif/else/fi`、`while 条件; do ...; done`、`until 条件; do ...; done`、`for 名称 in 列表; do ...; done`。`for x; do ...; done` 或 `for x in "$@"` 遍历所有位置参数。`break`、`continue` 作用于最近一层循环。分号可换成换行，条件与关键字写在同一逻辑行，长表达式可用行末反斜杠续写。
+- `test` 支持 `-z -n = == != < >`、十进制整数 `-eq -ne -lt -le -gt -ge`、文件 `-e -f -d -s -r -w -x -L -h -p -b -c -S`，以及 `!`、括号、`-a` 和 `-o`。需要短路时用 `[ ... ] && [ ... ]`。
+- `name=value` 在脚本内赋值，等号两侧不留空格。`$name` 和 `${name}` 优先读取局部变量，再读取 TinyShell 变量，未定义值为空。`$0` 是文件名，`$1`、`${10}` 等是参数，`$#` 是参数个数，`$?` 是上一条命令的状态。双引号内展开，单引号内保持原文。每个词展开后仍是一个参数，包括空字符串。支持有符号 64 位十进制 `$((...))` 加减乘除、取余和括号。
+- `true`、`:` 返回 0，`false` 返回 1。`exit [0..255]` 只结束脚本，省略状态时沿用上一条命令的结果。执行前检查块结构和命令列表语法。文件读取失败返回 1，语法错误、非法判断或算术错误返回 2，命令被中断返回 130 时停止脚本。运行中出错不会撤销先前的操作。
+- 这是面向 TinyShell 的脚本子集。命令名须直接写出，暂不支持函数、`case`、命令替换、通配符展开、重定向、后台任务或嵌套调用 `sh`、`ensh`、`enmode`。TinyShell 会把参数中的 `<` 和 `>` 当成重定向，向原生命令传递这类参数时解释器会报错。原生命令沿用当前会话，`cd` 会改变会话工作目录，`cd` 和 `rm` 的行为取决于当前增强模式。
+- 仅接受不超过 64 KiB 的普通文本文件，支持 LF、CRLF 和末行无换行。每条语句和展开后交给 TinyShell 的命令最多 511 字节，每段原生命令最多 127 个词（含命令名，为 TinyShell 自动插入的 exec 预留一项），脚本内置判断和 for 列表最多 128 个词，最多 64 个局部变量、16 层嵌套、2048 条内部指令和 100000 个执行步骤。
+
+主机上执行 `make -C tests/commands clean run` 可运行回归测试。将 [ensh_smoke.sh](tests/scripts/ensh_smoke.sh) 上传到板卡 `/tmp`，执行 `sh /tmp/ensh_smoke.sh board 3` 应打印 `ENSH_PASS` 并返回 0，改为 `ensh /tmp/ensh_smoke.sh wrong 3` 应打印 `ENSH_BAD_ARGS` 并返回 23。
 
 ### enmode — 增强当前终端
 
@@ -259,7 +296,7 @@ grep --help
 
 ## SylixOS 注意事项
 
-### 原生命令与组合表达式
+### 交互模式下的原生命令与组合表达式
 
 - 普通命令整行交给 TinyShell 执行，`ls` 和 `cat` 保留系统行为，重定向和后台执行按原生语法处理，例如 `echo demo >/tmp/demo.txt`，重定向符紧贴文件名。只有引号外且未经转义的 `|`、`;`、`&&` 和 `||` 才会触发组合表达式解析。
 - 组合表达式通过整行检查后，运行中出错不会撤销已完成的命令。执行 `enmode off` 会结束本行及本次增强交互。

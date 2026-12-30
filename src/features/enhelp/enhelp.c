@@ -34,6 +34,8 @@ INT se_enhelp(INT argc, PCHAR argv[])
     puts("      show shell_enhance command help");
     puts("  enmode [on|off|status]");
     puts("      enter/leave enhanced mode; cd/rm become enhanced in mode");
+    puts("  ensh FILE [ARG ...]  (alias: sh)");
+    puts("      run a script with if, test, for, while and until (ensh --help)");
     puts("  find [path ...] [-name pattern] [-type type] [-maxdepth N] [-print]");
     puts("      find filesystem entries (find --help)");
     puts("  grep [options] pattern [file ...]");

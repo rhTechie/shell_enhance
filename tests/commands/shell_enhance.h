@@ -35,6 +35,7 @@ INT se_grep(INT argc, PCHAR argv[]);
 INT se_grep_shell(INT argc, PCHAR argv[]);
 INT se_run_worker(const char *name, INT (*run)(PVOID), PVOID data);
 INT se_run_command(INT (*command)(INT, PCHAR []), INT argc, PCHAR argv[], INT failure);
+INT se_ensh(INT argc, PCHAR argv[]);
 INT se_enmode(INT argc, PCHAR argv[]);
 BOOL se_mode_on(void);
 int API_TShellGetUserName(uid_t uid, char *name, size_t size);
