@@ -22,7 +22,16 @@ src/features/cd/cd.c \
 src/features/rm/enrm.c \
 src/features/rm/rm.c \
 src/features/enhelp/enhelp.c \
-src/features/enmode/enmode.c
+src/features/enmode/enmode.c \
+src/features/find/find.c \
+src/command_worker.c \
+src/features/grep/grep.c \
+src/features/enmode/capture.c \
+src/features/enmode/source.c \
+src/features/enmode/parse.c \
+src/features/enmode/complete.c \
+src/features/enmode/readline.c \
+src/features/enmode/execute.c
 
 #*********************************************************************************************************
 # Header file search path
