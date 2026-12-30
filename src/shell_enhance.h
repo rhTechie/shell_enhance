@@ -27,6 +27,7 @@ INT se_encd(INT argc, PCHAR argv[]);
 INT se_enrm(INT argc, PCHAR argv[]);
 BOOL se_enrmCompletionDir(CPCHAR absolute, PCHAR physical);
 INT se_enhelp(INT argc, PCHAR argv[]);
+INT se_ensh(INT argc, PCHAR argv[]);
 INT se_enmode(INT argc, PCHAR argv[]);
 INT se_find(INT argc, PCHAR argv[]);
 INT se_find_shell(INT argc, PCHAR argv[]);

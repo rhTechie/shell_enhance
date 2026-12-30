@@ -1,7 +1,8 @@
 CFLAGS ?= -std=gnu11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie
 FEATURES = ../../src/features
 MODE = $(FEATURES)/enmode
-TESTS = find_test grep_test enmode_test completion_test
+SCRIPT = $(FEATURES)/script
+TESTS = find_test grep_test enmode_test completion_test predicate_test script_test
 
 .PHONY: run clean
 run: $(TESTS)
@@ -9,6 +10,13 @@ run: $(TESTS)
 	./grep_test
 	./enmode_test
 	./completion_test
+	./predicate_test
+	./script_test
+
+predicate_test: predicate_test.c $(SCRIPT)/test.c
+script_test: script_test.c $(SCRIPT)/script.c $(SCRIPT)/words.c $(SCRIPT)/arith.c \
+             $(SCRIPT)/test.c $(SCRIPT)/parse.c $(SCRIPT)/script.h $(SCRIPT)/parse.h \
+             $(MODE)/parse.c $(MODE)/enmode.h
 
 find_test: LDFLAGS += -Wl,--wrap=readdir,--wrap=puts,--wrap=lstat,--wrap=stat
 find_test: find_test.c $(FEATURES)/find/find.c

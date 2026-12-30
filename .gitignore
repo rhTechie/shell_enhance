@@ -2,3 +2,4 @@
 /tests/*
 !/tests/commands/
 /tests/commands/*_test
+!/tests/scripts/

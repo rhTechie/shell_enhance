@@ -31,7 +31,12 @@ src/features/enmode/source.c \
 src/features/enmode/parse.c \
 src/features/enmode/complete.c \
 src/features/enmode/readline.c \
-src/features/enmode/execute.c
+src/features/enmode/execute.c \
+src/features/script/script.c \
+src/features/script/parse.c \
+src/features/script/words.c \
+src/features/script/arith.c \
+src/features/script/test.c
 
 #*********************************************************************************************************
 # Header file search path
